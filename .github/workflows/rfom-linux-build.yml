@@ -13,10 +13,10 @@ on:
         type: boolean
         default: false
       image_digest:
-        description: 'Optional verified Docker digest, sha256:... (blank resolves upstream tag 2.0)'
+        description: 'Docker digest (default = verified environment; blank resolves upstream tag 2.0)'
         required: false
         type: string
-        default: ''
+        default: 'sha256:e19e1c03bec7f4753a91c0d6fa4b5309a6694a4f3ea26d2119e53af05477501a'
 
 permissions:
   contents: read
@@ -33,11 +33,27 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Reclaim disk space on disposable hosted runner
+        if: ${{ inputs.compile }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/rfom-report"
+          {
+            echo 'Before cleanup:'
+            df -h "$GITHUB_WORKSPACE" /var/lib/docker
+            # Only remove unused preinstalled SDKs on this GitHub-hosted VM.
+            sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost
+            echo 'After cleanup:'
+            df -h "$GITHUB_WORKSPACE" /var/lib/docker
+          } | tee "$RUNNER_TEMP/rfom-report/runner-cleanup.txt"
+
       - name: Check source and resolve build environment
         id: environment
         shell: bash
         env:
           REQUESTED_DIGEST: ${{ inputs.image_digest }}
+          COMPILE_REQUESTED: ${{ inputs.compile }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/rfom-report" "$RUNNER_TEMP/rfom-artifacts" "$RUNNER_TEMP/rfom-ccache"
@@ -58,6 +74,13 @@ jobs:
           echo "$image_id" > "$report/container-image-id.txt"
           echo "image_id=$image_id" >> "$GITHUB_OUTPUT"
           df -h "$GITHUB_WORKSPACE" /var/lib/docker | tee "$report/disk-after.txt"
+          if [[ "$COMPILE_REQUESTED" == "true" ]]; then
+            available=$(df -Pk "$GITHUB_WORKSPACE" | awk 'NR==2 {print $4}')
+            if (( available < 20 * 1024 * 1024 )); then
+              echo '::error::Less than 20 GiB free after cleanup and Docker pull; aborting before compilation.'
+              exit 1
+            fi
+          fi
 
       - name: Inventory container packages and tools
         shell: bash
@@ -100,7 +123,10 @@ jobs:
           assert len(indices) == 1, 'Unexpected upstream CMake command; review before building.'
           if '-DHAS_MEMORY_BREAKPOINTS=' not in s:
               lines.insert(indices[0] + 1, '    -DHAS_MEMORY_BREAKPOINTS=ON ' + chr(92) + '\n')
-              p.write_text(''.join(lines))
+          s = ''.join(lines)
+          assert s.count('ninja; build_status=$?;') == 1, 'Unexpected upstream Ninja invocation.'
+          s = s.replace('ninja; build_status=$?;', 'ninja -j2; build_status=$?;')
+          p.write_text(s)
           PY
           git diff -- .ci/build-linux.sh > "$report/build-script-adaptation.patch"
           cp .ci/build-linux.sh .ci/deploy-linux.sh "$report/"
@@ -120,6 +146,10 @@ jobs:
               cd /rpcs3
               git submodule status --recursive > /rfom-report/submodules-after-build.txt
               cp build/CMakeCache.txt /rfom-report/CMakeCache.txt
+              dpkg-query -W -f="\${binary:Package}\t\${Version}\t\${source:Package}\t\${source:Version}\n" > /rfom-report/container-packages-after-build.tsv
+              for tool in /usr/bin/linuxdeploy /usr/bin/linuxdeploy-plugin-qt /rpcs3/build/linuxdeploy-plugin-checkrt.sh /uruntime; do
+                if [ -f "$tool" ]; then sha256sum "$tool"; fi
+              done > /rfom-report/packaging-tool-sha256.txt
               grep -q "^HAS_MEMORY_BREAKPOINTS:BOOL=ON$" build/CMakeCache.txt
               if [ -d build/AppDir ]; then
                 (cd build/AppDir && find . -type f -print0 | sort -z | xargs -0 -r sha256sum) > /rfom-report/appdir-sha256.txt
