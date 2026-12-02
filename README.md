@@ -31,7 +31,7 @@ Confirm the profile paths in the emulator before importing any data. Steam Deck 
 
 ## Source and development
 
-`main` is the initial Windows-oriented source branch; `rpcn34-linux` preserves Linux-specific changes. Both are based on the same upstream revision. See `BUILDING-COMMUNITY.md`, `docs/LINUX-BUILD.md` and the upstream build guide (`BUILDING.md`). Dependency submodule revisions from the upstream baseline are retained; the original corresponding source archives remain the reference for the distributed binaries.
+`main` is the initial Windows-oriented source branch; `linux` preserves Linux-specific changes. Both are based on the same upstream revision. See `BUILDING-COMMUNITY.md`, `docs/LINUX-BUILD.md` and the upstream build guide (`BUILDING.md`). Dependency submodule revisions from the upstream baseline are retained; the original corresponding source archives remain the reference for the distributed binaries.
 
 ## Licensing and attribution
 
