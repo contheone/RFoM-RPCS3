@@ -24,7 +24,9 @@ private:
 		case 0x1: return "gt";
 		case 0x2: return "eq";
 		case 0x3: return "so";
-		default: fmt::throw_exception("Unreachable");
+		default:
+		fmt::throw_exception("Unreachable");
+		__builtin_unreachable();
 		}
 	}
 

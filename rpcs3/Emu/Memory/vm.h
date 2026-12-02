@@ -332,8 +332,8 @@ namespace vm
 #ifdef RPCS3_HAS_MEMORY_BREAKPOINTS
 			if (ppu && g_breakpoint_handler.HasBreakpoint(addr, breakpoint_types::bp_write))
 			{
-				debugbp_log.success("BPMW: breakpoint writing(%d) 0x%x at 0x%x",
-					sizeof(dest_t) * CHAR_BIT, value, addr);
+				debugbp_log.success("BPMW: breakpoint writing(%d) at 0x%x",
+    				sizeof(dest_t) * CHAR_BIT, addr);
 				ppubreak(*ppu);
 			}
 #endif

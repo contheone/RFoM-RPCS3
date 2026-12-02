@@ -560,6 +560,7 @@ public:
 
 		default:
 			fmt::throw_exception("Unexpected slice value (%d)", slice);
+			__builtin_unreachable();
 		}
 	}
 
