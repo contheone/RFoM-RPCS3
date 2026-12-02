@@ -59,63 +59,25 @@ update_manager::update_manager(QObject* parent, std::shared_ptr<gui_settings> gu
 
 void update_manager::check_for_updates(bool automatic, bool check_only, bool auto_accept, QWidget* parent)
 {
-	update_log.notice("Checking for updates: automatic=%d, check_only=%d, auto_accept=%d", automatic, check_only, auto_accept);
+	(void)check_only;
+	(void)auto_accept;
 
-	m_update_info = {};
+	// RFoM Community Compatibility Build:
+	// Updating would replace the known-good RFoM emulator core.
+	update_log.notice("RPCS3 updater disabled in RFoM Community Compatibility Build.");
 
-	if (automatic)
+	if (!automatic)
 	{
-		// Don't check for updates on local builds
-		if (!allow_local_auto_update && rpcs3::is_local_build())
-		{
-			update_log.notice("Skipped automatic update check: this is a local build");
-			return;
-		}
-#ifdef __linux__
-		// Don't check for updates on startup if RPCS3 is not running from an AppImage.
-		if (!::getenv("APPIMAGE"))
-		{
-			update_log.notice("Skipped automatic update check: this is not an AppImage");
-			return;
-		}
-#endif
+		QMessageBox::information(
+			parent,
+			tr("Updates Disabled"),
+			tr("Updates are disabled in this RFoM Community Compatibility Build.\n\n"
+			   "This build is intentionally pinned to an older RPCS3 core to preserve "
+			   "Resistance: Fall of Man compatibility.")
+		);
 	}
 
-	m_parent     = parent;
-	m_downloader = new downloader(parent);
-
-	connect(m_downloader, &downloader::signal_download_error, this, [this, automatic](const QString& /*error*/)
-	{
-		if (!automatic)
-		{
-			QMessageBox::warning(m_parent, tr("Auto-updater"), tr("An error occurred during the auto-updating process.\nCheck the log for more information."));
-		}
-	});
-
-	connect(m_downloader, &downloader::signal_download_finished, this, [this, automatic, check_only, auto_accept](const QByteArray& data)
-	{
-		const bool result_json = handle_json(automatic, check_only, auto_accept, data);
-
-		if (!result_json)
-		{
-			// The progress dialog is configured to stay open, so we need to close it manually if the download succeeds.
-			m_downloader->close_progress_dialog();
-
-			if (!automatic)
-			{
-				QMessageBox::warning(m_parent, tr("Auto-updater"), tr("An error occurred during the auto-updating process.\nCheck the log for more information."));
-			}
-		}
-
-		Q_EMIT signal_update_available(result_json && m_update_info.update_found);
-	});
-
-	const utils::OS_version os = utils::get_OS_version();
-
-	const std::string url = fmt::format("https://update.rpcs3.net/?api=v3&c=%s&os_type=%s&os_arch=%s&os_version=%i.%i.%i",
-		rpcs3::get_commit_and_hash().second, os.type, os.arch, os.version_major, os.version_minor, os.version_patch);
-
-	m_downloader->start(url, true, !automatic, true, tr("Checking For Updates"), true);
+	Q_EMIT signal_update_available(false);
 }
 
 bool update_manager::handle_json(bool automatic, bool check_only, bool auto_accept, const QByteArray& data)
@@ -323,237 +285,20 @@ bool update_manager::handle_json(bool automatic, bool check_only, bool auto_acce
 
 void update_manager::update(bool auto_accept, bool is_first_call)
 {
-	update_log.notice("Updating with auto_accept=%d", auto_accept);
+	(void)auto_accept;
+	(void)is_first_call;
 
-	ensure(m_downloader);
+	// RFoM Community Compatibility Build:
+	// Hard-stop any direct/manual updater invocation.
+	update_log.notice("RPCS3 updater blocked in RFoM Community Compatibility Build.");
 
-	if (!auto_accept && is_first_call)
-	{
-		if (!m_update_info.update_found)
-		{
-			// This can happen if we abort the check_for_updates download. Just check again in this case.
-			update_log.notice("Aborting update: Update not found. Trying again...");
-			m_downloader->close_progress_dialog();
-			check_for_updates(false, false, false, m_parent);
-			return;
-		}
-
-		const Localized localized;
-		const QString support_message = tr("<br>You can empower our project at <a href=\"https://rpcs3.net/patreon\">RPCS3 Patreon</a>.<br>");
-		QString update_message;
-
-		if (m_update_info.hash_found)
-		{
-			if (m_update_info.diff_msec < 0)
-			{
-				// This usually means that the current version was marked as broken and won't be shipped anymore, so we need to downgrade to avoid certain bugs.
-				update_message = tr("A better version of RPCS3 is available!<br><br>Current version: %0 (%1)<br>Better version: %2 (%3)<br>%4")
-					.arg(m_update_info.old_version)
-					.arg(m_update_info.cur_date)
-					.arg(m_update_info.new_version)
-					.arg(m_update_info.lts_date)
-					.arg(support_message);
-			}
-			else
-			{
-				update_message = tr("A new version of RPCS3 is available!<br><br>Current version: %0 (%1)<br>Latest version: %2 (%3)<br>Your version is %4 behind.<br>%5")
-					.arg(m_update_info.old_version)
-					.arg(m_update_info.cur_date)
-					.arg(m_update_info.new_version)
-					.arg(m_update_info.lts_date)
-					.arg(localized.GetVerboseTimeByMs(m_update_info.diff_msec, true))
-					.arg(support_message);
-			}
-		}
-		else
-		{
-			update_message = tr("You're currently using a custom or PR build.<br><br>Latest version: %0 (%1)<br>The latest version is %2 old.<br>%3")
-				.arg(m_update_info.new_version)
-				.arg(m_update_info.lts_date)
-				.arg(localized.GetVerboseTimeByMs(std::abs(m_update_info.diff_msec), true))
-				.arg(support_message);
-		}
-
-		// Build HTML changelog with clickable PR links when available
-		QString changelog_html;
-		QString changelog_html_6; // First 6 entries for height cap
-		int changelog_count = 0;
-
-		for (const changelog_data& entry : m_update_info.changelog)
-		{
-			const QString version_str = entry.version.isEmpty() ? tr("N/A") : entry.version;
-			const QString title_str   = entry.title.isEmpty()   ? tr("N/A") : entry.title;
-
-			QString entry_html;
-
-			if (entry.pr > 0)
-			{
-				entry_html = tr("&nbsp;&nbsp;&bull; %0: %1 (<a href=\"https://github.com/RPCS3/rpcs3/pull/%2\">#%2</a>)").arg(version_str, title_str, QString::number(entry.pr));
-			}
-			else
-			{
-				entry_html = tr("&nbsp;&nbsp;&bull; %0: %1").arg(version_str, title_str);
-			}
-
-			if (!changelog_html.isEmpty())
-				changelog_html += QStringLiteral("<br>");
-			changelog_html += entry_html;
-
-			if (changelog_count < 6)
-			{
-				if (!changelog_html_6.isEmpty())
-					changelog_html_6 += QStringLiteral("<br>");
-				changelog_html_6 += entry_html;
-			}
-
-			changelog_count++;
-		}
-
-		QMessageBox mb(QMessageBox::Icon::Question, tr("Update Available"), update_message, QMessageBox::Yes | QMessageBox::No, m_downloader->get_progress_dialog() ? m_downloader->get_progress_dialog() : m_parent);
-		mb.setTextFormat(Qt::RichText);
-		mb.setCheckBox(new QCheckBox(tr("Don't show again for this version")));
-
-		// Rearrange the layout: checkbox, then changelog, then prompt, then buttons
-		if (QGridLayout* grid = qobject_cast<QGridLayout*>(mb.layout()))
-		{
-			const int cols = grid->columnCount();
-
-			QDialogButtonBox* button_box = mb.findChild<QDialogButtonBox*>();
-
-			if (button_box)
-				grid->removeWidget(button_box);
-
-			int row = grid->rowCount();
-
-			if (!changelog_html.isEmpty())
-			{
-				QTextBrowser* changelog_browser = new QTextBrowser(&mb);
-				changelog_browser->setOpenExternalLinks(true);
-				changelog_browser->setReadOnly(true);
-				changelog_browser->setFrameShape(QFrame::NoFrame);
-				changelog_browser->setLineWrapMode(QTextBrowser::NoWrap);
-				changelog_browser->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-				changelog_browser->setHtml(QStringLiteral("<h3>%0</h3>%1").arg(tr("Changelog:"), changelog_html));
-
-				// Natural height for ≤6 entries, capped at 6-entry height for more
-				int browser_height;
-
-				if (changelog_count > 6)
-				{
-					changelog_browser->setHtml(QStringLiteral("<h3>%0</h3>%1").arg(tr("Changelog:"), changelog_html_6));
-					browser_height = static_cast<int>(changelog_browser->document()->size().height());
-					changelog_browser->setHtml(QStringLiteral("<h3>%0</h3>%1").arg(tr("Changelog:"), changelog_html));
-				}
-				else
-				{
-					browser_height = static_cast<int>(changelog_browser->document()->size().height());
-				}
-
-				changelog_browser->setFixedHeight(browser_height);
-				changelog_browser->setVisible(false);
-
-				const QString show_text = tr("Show Changelog");
-				const QString hide_text = tr("Hide Changelog");
-
-				QPushButton* toggle_btn = new QPushButton(show_text, &mb);
-				grid->addWidget(toggle_btn, row++, 0, 1, cols);
-				grid->addWidget(changelog_browser, row++, 0, 1, cols);
-
-				QObject::connect(toggle_btn, &QPushButton::clicked, [changelog_browser, toggle_btn, &mb, show_text, hide_text]()
-				{
-					const bool becoming_visible = !changelog_browser->isVisible();
-					changelog_browser->setVisible(becoming_visible);
-					toggle_btn->setText(becoming_visible ? hide_text : show_text);
-					mb.adjustSize();
-				});
-			}
-
-			// Horizontal separator before the prompt
-			QFrame* separator = new QFrame(&mb);
-			separator->setFrameShape(QFrame::HLine);
-			separator->setFrameShadow(QFrame::Sunken);
-			grid->addWidget(separator, row++, 0, 1, cols);
-
-			// "Do you want to update?" label
-			const QString prompt_text = m_update_info.hash_found
-				? tr("Do you want to update?")
-				: tr("Do you want to update to the latest official RPCS3 version?");
-			QLabel* prompt_label = new QLabel(prompt_text, &mb);
-			grid->addWidget(prompt_label, row++, 0, 1, cols);
-
-			// Re-add button box at the bottom
-			if (button_box)
-				grid->addWidget(button_box, row, 0, 1, cols);
-		}
-
-		// Pad message text to match changelog width
-		if (!changelog_html.isEmpty())
-		{
-			const int target_width = 500;
-			while (QLabel(update_message).sizeHint().width() < target_width)
-			{
-				update_message += QStringLiteral("&nbsp;");
-			}
-			mb.setText(update_message);
-		}
-
-		update_log.notice("Asking user for permission to update...");
-
-		if (mb.exec() == QMessageBox::No)
-		{
-			update_log.notice("Aborting update: User declined update");
-
-			if (mb.checkBox()->isChecked())
-			{
-				update_log.notice("User requested to skip further automatic update notifications for version '%s'", m_update_info.new_version);
-				m_gui_settings->SetValue(gui::ib_skip_version, m_update_info.new_version);
-			}
-
-			m_downloader->close_progress_dialog();
-			return;
-		}
-	}
-
-	if (!Emu.IsStopped())
-	{
-		update_log.notice("Aborting update: Emulation is running...");
-		m_downloader->close_progress_dialog();
-		QMessageBox::warning(m_parent, tr("Auto-updater"), tr("Please stop the emulation before trying to update."));
-		return;
-	}
-
-#ifndef _WIN32
-	if (is_first_call)
-	{
-		Q_EMIT signal_download_additional_files(auto_accept);
-		return;
-	}
-#endif
-
-	m_downloader->disconnect();
-
-	connect(m_downloader, &downloader::signal_download_error, this, [this](const QString& /*error*/)
-	{
-		QMessageBox::warning(m_parent, tr("Auto-updater"), tr("An error occurred during the auto-updating process.\nCheck the log for more information."));
-	});
-
-	connect(m_downloader, &downloader::signal_download_finished, this, [this, auto_accept](const QByteArray& data)
-	{
-		const bool result_json = handle_rpcs3(data, auto_accept);
-
-		if (!result_json)
-		{
-			// The progress dialog is configured to stay open, so we need to close it manually if the download succeeds.
-			m_downloader->close_progress_dialog();
-
-			QMessageBox::warning(m_parent, tr("Auto-updater"), tr("An error occurred during the auto-updating process.\nCheck the log for more information."));
-		}
-
-		Q_EMIT signal_update_available(false);
-	});
-
-	update_log.notice("Downloading update...");
-	m_downloader->start(m_request_url, true, true, false, tr("Downloading Update"), true, m_expected_size);
+	QMessageBox::information(
+		m_parent,
+		tr("Updates Disabled"),
+		tr("Updates are disabled in this RFoM Community Compatibility Build.\n\n"
+		   "This build is intentionally pinned to an older RPCS3 core to preserve "
+		   "Resistance: Fall of Man compatibility.")
+	);
 }
 
 bool update_manager::handle_rpcs3(const QByteArray& data, bool auto_accept)

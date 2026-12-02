@@ -43,7 +43,7 @@
     {
       "name": "msvc",
       "displayName": "Windows x64",
-      "generator": "Visual Studio 17 2022",
+      "generator": "Visual Studio 18 2026",
       "binaryDir": "build-msvc",
       "architecture": {
         "value": "x64",
