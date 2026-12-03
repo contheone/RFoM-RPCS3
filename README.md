@@ -2,7 +2,7 @@
 
 Unofficial community builds of [RPCS3](https://github.com/RPCS3/rpcs3) for Resistance: Fall of Man (RFoM). This is not an official RPCS3 project or release. This build is based on v0.0.42-19734 with an updated network protocol to allow users to connect to RPCN.
 
-Builds post v0.0.42-19734 introduced regressions which caused signifcant graphics and performance issues. A custom build was necessary as official older builds (such as v0.0.42-19734) contained outdate network protocols which meant users could not connect to RPCN any longer on those builds.
+Builds post v0.0.42-19734 introduced regressions which caused significant graphics and performance issues. A custom build was necessary as official older builds (such as v0.0.42-19734) contained outdated network protocols which meant users could no longer connect to RPCN any longer on those builds.
 
 ## Downloads
 
